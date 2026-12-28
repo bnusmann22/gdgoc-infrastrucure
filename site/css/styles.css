@@ -1087,6 +1087,13 @@ section.card {
 .tm.is-current {
   background: var(--blue-soft);
 }
+.tm.is-locked {
+  color: var(--muted);
+  cursor: default;
+}
+.tm.is-locked:hover {
+  background: transparent;
+}
 .tm .bar {
   width: 100%;
   height: 4px;
@@ -1269,6 +1276,28 @@ section.card {
 .rm-card:hover {
   border-color: var(--blue);
   text-decoration: none;
+}
+.rm.is-locked .rm-card {
+  background: var(--surface-2);
+  color: var(--muted);
+  cursor: default;
+}
+.rm.is-locked .rm-card:hover {
+  border-color: var(--border);
+}
+.rm-lock-hint {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0.75rem 0 0;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+.rm-action {
+  width: 100%;
+  justify-content: center;
+  min-height: 44px;
+  margin-top: 0.25rem;
 }
 .rm.is-current .rm-card {
   border-color: var(--blue);
@@ -1646,6 +1675,13 @@ section.card {
 }
 .pg.right {
   text-align: right;
+}
+.pg.is-locked {
+  color: var(--muted);
+  cursor: default;
+}
+.pg.is-locked:hover {
+  border-color: var(--border);
 }
 .pg .ms {
   font-size: 16px;
@@ -2340,6 +2376,115 @@ textarea.invalid {
 }
 
 /* ---------- leaderboard / admin ---------- */
+.lb-list {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.25rem;
+}
+.lb-header,
+.lb-row {
+  display: grid;
+  grid-template-columns:
+    44px minmax(0, 1fr) minmax(140px, 0.55fr) minmax(150px, 0.55fr) 56px 64px;
+  align-items: center;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.lb-header {
+  padding: 0.25rem 0.75rem;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.lb-header span:first-child {
+  text-align: center;
+}
+.lb-header span:nth-child(5) {
+  text-align: center;
+}
+.lb-header span:last-child {
+  text-align: right;
+}
+.lb-row {
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+.lb-row.me {
+  background: var(--blue-soft);
+  border-color: var(--blue);
+}
+.lb-rank {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  text-align: center;
+  font-weight: 700;
+}
+.lb-member,
+.lb-module,
+.lb-progress,
+.lb-streak-count,
+.lb-xp {
+  min-width: 0;
+}
+.lb-member {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 0.25rem;
+}
+.lb-member .who {
+  min-width: 0;
+}
+.lb-module {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  max-width: 190px;
+}
+.lb-cell-label {
+  display: none;
+}
+.lb-module .chip {
+  white-space: normal;
+  text-align: center;
+  line-height: 1.25;
+}
+.lb-track {
+  grid-column: 1 / -1;
+  overflow-wrap: anywhere;
+}
+.lb-progress {
+  display: grid;
+  gap: 0.25rem;
+}
+.lb-progress-data {
+  display: grid;
+  grid-template-columns: minmax(70px, 1fr) auto;
+  align-items: center;
+  gap: 0.35rem 0.5rem;
+}
+.lb-progress .bar {
+  height: 7px;
+}
+.lb-streak-count {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  white-space: nowrap;
+}
+.lb-xp {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  line-height: 1.2;
+}
 .who {
   display: flex;
   align-items: center;
@@ -2555,6 +2700,66 @@ textarea.invalid {
   .stats,
   .features {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .lb-list {
+    padding: 0;
+  }
+  .lb-row {
+    grid-template-columns: 36px minmax(0, 1fr) 56px;
+    grid-template-areas:
+      "rank member xp"
+      ". module ."
+      ". progress progress"
+      ". streak streak";
+    gap: 0.55rem;
+    padding: 0.65rem;
+  }
+  .lb-header {
+    display: none;
+  }
+  .lb-cell-label {
+    display: block;
+    margin-bottom: 0.25rem;
+    color: var(--muted);
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+  .lb-rank {
+    grid-area: rank;
+  }
+  .lb-member {
+    grid-area: member;
+  }
+  .lb-module {
+    grid-area: module;
+    max-width: 100%;
+  }
+  .lb-member .who {
+    align-items: flex-start;
+  }
+  .lb-progress {
+    grid-area: progress;
+  }
+  .lb-streak-count {
+    grid-area: streak;
+    align-items: flex-start;
+  }
+  .lb-xp {
+    grid-area: xp;
+  }
+  .rm {
+    grid-template-columns: 36px minmax(0, 1fr);
+  }
+  .rm-card {
+    padding: 1rem;
+  }
+  .rm-top {
+    align-items: flex-start;
+  }
+  .rm-action {
+    min-height: 44px;
   }
   .logo-text small {
     display: none;
