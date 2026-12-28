@@ -5,7 +5,13 @@ async function leaderboard() {
   view.innerHTML = `<div class="page-head"><p class="eyebrow">Leaderboard</p><h1>Cluster leaderboard</h1>
       <p class="muted">XP comes from labs, quizzes, milestones, drills and consistent journaling. It rewards steady work, not speed.</p></div>
       <div id="lbSpot"></div>
-      <section class="card"><div id="lb" class="pad">${ic("progress_activity", "spin")} Loading…</div></section>`;
+      <section class="card">
+        <p class="lb-scroll-hint muted small">Swipe horizontally to see all columns.</p>
+        <div class="lb-scroll" role="region" aria-label="Cluster leaderboard. Scroll horizontally to view all columns." tabindex="0">
+          <div id="lb" class="pad">${ic("progress_activity", "spin")} Loading…</div>
+        </div>
+        ${Store.mode === "local" ? `<p class="pad muted small">${ic("info")} Local mode: only you are shown. Connect Firebase (see README) to rank the whole cluster.</p>` : ""}
+      </section>`;
   getSpotlights().then((spots) => {
     const el = $("#lbSpot");
     if (el && spots[0]) el.innerHTML = spotlightCard(spots[0]);
@@ -88,6 +94,5 @@ async function leaderboard() {
           <div class="lb-xp" role="cell"><span class="lb-cell-label">XP</span><b>${r.xp}</b></div>
         </article>`;
       }).join("")}
-    </div>
-      ${Store.mode === "local" ? `<p class="pad muted small">${ic("info")} Local mode: only you are shown. Connect Firebase (see README) to rank the whole cluster.</p>` : ""}`;
+    </div>`;
 }

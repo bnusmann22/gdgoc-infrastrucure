@@ -363,6 +363,25 @@ window.InfraStore = (() => {
         };
       });
     },
+    async syncLeaderboard(members) {
+      if (s.mode === "local") return 0;
+      if (!fb || !s.isAdmin)
+        throw new Error("Only signed-in admins can sync leaderboard summaries.");
+
+      const eligible = members.filter((member) => member.profile);
+      const batchSize = 450;
+      for (let start = 0; start < eligible.length; start += batchSize) {
+        const batch = fb.F.writeBatch(fb.db);
+        for (const member of eligible.slice(start, start + batchSize)) {
+          batch.set(fb.F.doc(fb.db, "leaderboard", member.uid), {
+            ...s.summarize(member),
+            updatedAt: fb.F.serverTimestamp(),
+          });
+        }
+        await batch.commit();
+      }
+      return eligible.length;
+    },
     async allMembers() {
       if (s.mode === "local") {
         return s.state.profile

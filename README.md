@@ -54,6 +54,12 @@ Every module in the app has objectives, topics with a study guide, an article an
 
 Each topic's study guide, article and video is worth one learning point. Topic-guide completion contributes 20% of weekly progress; the remaining 80% retains the existing lab, quiz and milestone weighting. Learning points contribute to progress, not XP.
 
+### Sequential module progression
+
+Learners can open the earliest module that has not reached 100% progress. Completing it unlocks the next module; the final module marks the track complete. Progress saved in later modules is preserved but remains locked until earlier modules are complete. Since completion is calculated from current progress, undoing an activity can relock a module and later modules. Session dates remain schedule information and do not determine access.
+
+Run the focused progression and leaderboard-sync checks with `node --test tests/*.test.mjs`.
+
 ### What leads get (Admin page)
 
 - Registered count, members active in the last 7 days, average progress, submissions awaiting review
@@ -111,9 +117,11 @@ Firebase's free Spark plan is enough.
 
 > **Security update (December 2026):** the leaderboard and certificate rules are stricter. Publish the latest [`firestore.rules`](firestore.rules) in the Firebase Console; pushing to GitHub does not update them.
 
+> **Testing rules changes:** publish and verify rules in the separate Firebase test project first, never production. A leaderboard summary may omit `currentModule` for older documents; if present, it must be a string containing `w1`–`w10` or `complete`. Verify valid self-writes, invalid values and types, cross-member writes, signed-out reads, and the signed-in leaderboard query before considering a rules change complete.
+
 > **Leaderboard XP looks wrong?** Publish the latest [`firestore.rules`](firestore.rules), then open the admin dashboard (or click **Refresh data**). It recalculates every member's leaderboard entry from their saved progress.
 
-> The Firebase web config is not a secret. Access is controlled by `firestore.rules`: members can only read and write their own records, only admins can read all registrations, and the leaderboard shows no contact details.
+> The Firebase web config is not a secret. Access is controlled by `firestore.rules`: members can read and write their own private member records, signed-in members can read leaderboard summaries and write only their own, and admins can read registrations and correct summaries. The leaderboard contains no contact details.
 
 ## Customise
 

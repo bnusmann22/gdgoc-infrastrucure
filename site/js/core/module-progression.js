@@ -48,10 +48,13 @@ function moduleProgression(state = Store.state) {
   );
   const current =
     D.modules.find((module) => mods[module.id].pct < 100) || null;
+  const currentIndex = current ? D.modules.indexOf(current) : D.modules.length;
 
   function stateFor(module) {
-    if (mods[module.id].pct >= 100) return "completed";
-    return current?.id === module.id ? "available" : "locked";
+    const index = D.modules.indexOf(module);
+    if (index < 0) return "locked";
+    if (index < currentIndex) return "completed";
+    return index === currentIndex ? "available" : "locked";
   }
 
   return { mods, current, complete: current === null, stateFor };
