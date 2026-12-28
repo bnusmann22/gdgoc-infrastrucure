@@ -90,6 +90,16 @@ window.InfraStore = (() => {
     return st;
   }
 
+  function normalizeLeaderboardSummary(data) {
+    const currentModule =
+      typeof data.currentModule === "string"
+        ? data.currentModule
+        : Number(data.pct) >= 100
+          ? "complete"
+          : null;
+    return { ...data, currentModule };
+  }
+
   function readLocal() {
     try {
       return normalize(JSON.parse(localStorage.getItem(LS_KEY) || "null"));
@@ -332,8 +342,10 @@ window.InfraStore = (() => {
     },
 
     async leaderboard() {
-      if (s.mode === "local")
-        return [{ uid: "me", me: true, ...s.summarize(s.state) }];
+      if (s.mode === "local") {
+        const summary = normalizeLeaderboardSummary(s.summarize(s.state));
+        return [{ ...summary, uid: "me", me: true }];
+      }
       const { db, F } = fb;
       const snap = await F.getDocs(
         F.query(
@@ -342,40 +354,14 @@ window.InfraStore = (() => {
           F.limit(100),
         ),
       );
-      const rows = snap.docs
-        .filter((d) => d.id !== s.user?.uid)
-        .map((d) => ({ ...d.data(), uid: d.id, me: false }));
-      // Your saved entry can lag behind your progress, so rank you by live XP.
-      if (s.user && s.state.profile)
-        rows.push({ ...s.summarize(s.state), uid: s.user.uid, me: true });
-      return rows
-        .sort((a, b) => (Number(b.xp) || 0) - (Number(a.xp) || 0))
-        .slice(0, 100);
-    },
-    // Admins only: rewrites leaderboard entries that don't match members' saved
-    // progress (missing XP, expired streaks). Returns how many were corrected.
-    async syncLeaderboard(members) {
-      if (s.mode === "local") return 0;
-      const { db, F } = fb;
-      const snap = await F.getDocs(F.collection(db, "leaderboard"));
-      const saved = new Map(snap.docs.map((d) => [d.id, d.data()]));
-      const stale = members
-        .filter((m) => m.profile)
-        .map((m) => [m.uid, s.summarize(m)])
-        .filter(([uid, sum]) =>
-          Object.keys(sum).some((k) => saved.get(uid)?.[k] !== sum[k]),
-        );
-      // Firestore allows at most 500 writes per batch.
-      for (let i = 0; i < stale.length; i += 500) {
-        const batch = F.writeBatch(db);
-        for (const [uid, sum] of stale.slice(i, i + 500))
-          batch.set(F.doc(db, "leaderboard", uid), {
-            ...sum,
-            updatedAt: F.serverTimestamp(),
-          });
-        await batch.commit();
-      }
-      return stale.length;
+      return snap.docs.map((d) => {
+        const summary = normalizeLeaderboardSummary(d.data());
+        return {
+          ...summary,
+          uid: d.id,
+          me: d.id === s.user?.uid,
+        };
+      });
     },
     async allMembers() {
       if (s.mode === "local") {

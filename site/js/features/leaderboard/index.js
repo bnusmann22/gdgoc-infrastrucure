@@ -38,10 +38,8 @@ async function leaderboard() {
       if (!current) return { text: "Track complete", col: "green" };
       return { text: `M${current.week} · ${current.tag}`, col: "blue" };
     }
-    const module =
-      D.modules.find((m) => m.id === r.currentModule) ||
-      D.modules.find((m) => m.week === Number(r.currentModule)) ||
-      D.modules[0];
+    const module = D.modules.find((m) => m.id === r.currentModule);
+    if (!module) return { text: "Module not reported", col: "muted" };
     return {
       text: `M${module.week} · ${module.tag}`,
       col: "blue",
