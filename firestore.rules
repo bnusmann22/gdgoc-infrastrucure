@@ -9,6 +9,16 @@ service cloud.firestore {
     function isAdmin() {
       return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
+    function validCurrentModule() {
+      return !("currentModule" in request.resource.data)
+        || (
+          request.resource.data.currentModule is string
+          && request.resource.data.currentModule in [
+            "complete", "w1", "w2", "w3", "w4", "w5",
+            "w6", "w7", "w8", "w9", "w10"
+          ]
+        );
+    }
 
     // Full registration + progress. Private to the member and cluster admins.
     match /members/{uid} {
@@ -23,7 +33,8 @@ service cloud.firestore {
       allow create, update: if (isSelf(uid) || isAdmin())
         && request.resource.data.xp is number
         && request.resource.data.pct is number
-        && request.resource.data.streak is number;
+        && request.resource.data.streak is number
+        && validCurrentModule();
       allow delete: if isSelf(uid);
     }
 
