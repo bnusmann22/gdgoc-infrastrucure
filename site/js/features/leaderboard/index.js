@@ -1,17 +1,119 @@
 // ----- leaderboard -----
 export { leaderboard };
 
+let discussionPanelOpen = false;
+
+function updateDiscussionViewport() {
+  const panel = $("#discussionPanel");
+  const backdrop = $("#discussionBackdrop");
+  if (!discussionPanelOpen || !panel) return;
+
+  const compact = window.innerWidth <= 1100;
+  document.body.classList.toggle("discussion-open", compact);
+  if (backdrop) backdrop.hidden = !compact;
+  if (!compact) {
+    panel.style.removeProperty("--discussion-viewport-height");
+    panel.style.removeProperty("--discussion-bottom-offset");
+    return;
+  }
+
+  const viewport = window.visualViewport;
+  const height = viewport?.height || window.innerHeight;
+  const bottom = viewport
+    ? Math.max(
+        0,
+        window.innerHeight - viewport.offsetTop - viewport.height,
+      )
+    : 0;
+  panel.style.setProperty("--discussion-viewport-height", `${height}px`);
+  panel.style.setProperty("--discussion-bottom-offset", `${bottom}px`);
+}
+
+function trackDiscussionViewport(track) {
+  const action = track ? "addEventListener" : "removeEventListener";
+  window[action]("resize", updateDiscussionViewport);
+  window.visualViewport?.[action]("resize", updateDiscussionViewport);
+  window.visualViewport?.[action]("scroll", updateDiscussionViewport);
+}
+
+function setDiscussionPanelOpen(open, restoreFocus = false) {
+  const layout = $("#leaderboardLayout");
+  const panel = $("#discussionPanel");
+  const backdrop = $("#discussionBackdrop");
+  const toggle = $("#discussionToggle");
+  if (!layout || !panel || !toggle) return;
+
+  discussionPanelOpen = open;
+  panel.hidden = !open;
+  layout.classList.toggle("has-discussion", open);
+  toggle.setAttribute("aria-expanded", String(open));
+  toggle.innerHTML = `${ic(open ? "close" : "forum")}${open ? "Close discussions" : "Open discussions"}`;
+
+  if (open) {
+    trackDiscussionViewport(true);
+    updateDiscussionViewport();
+    $("#discussionTitle").focus({ preventScroll: true });
+  } else {
+    trackDiscussionViewport(false);
+    panel.style.removeProperty("--discussion-viewport-height");
+    panel.style.removeProperty("--discussion-bottom-offset");
+    document.body.classList.remove("discussion-open");
+    if (backdrop) backdrop.hidden = true;
+    if (restoreFocus) toggle.focus();
+  }
+}
+
 async function leaderboard() {
-  view.innerHTML = `<div class="page-head"><p class="eyebrow">Leaderboard</p><h1>Cluster leaderboard</h1>
-      <p class="muted">XP comes from labs, quizzes, milestones, drills and consistent journaling. It rewards steady work, not speed.</p></div>
-      <div id="lbSpot"></div>
-      <section class="card">
-        <p class="lb-scroll-hint muted small">Swipe horizontally to see all columns.</p>
-        <div class="lb-scroll" role="region" aria-label="Cluster leaderboard. Scroll horizontally to view all columns." tabindex="0">
-          <div id="lb" class="pad">${ic("progress_activity", "spin")} Loading…</div>
+  if (discussionPanelOpen) setDiscussionPanelOpen(false);
+  view.innerHTML = `<div class="page-head leaderboard-page-head"><div><p class="eyebrow">Leaderboard</p><h1>Cluster leaderboard</h1>
+      <p class="muted">XP comes from labs, quizzes, milestones, drills and consistent journaling. It rewards steady work, not speed.</p>
+      </div><button class="btn discussion-toggle" id="discussionToggle" type="button" aria-controls="discussionPanel" aria-expanded="false">${ic("forum")}Open discussions</button>
+    </div>
+    <div class="leaderboard-layout" id="leaderboardLayout">
+      <div class="leaderboard-main">
+        <div id="lbSpot"></div>
+        <section class="card">
+          <p class="lb-scroll-hint muted small">Swipe horizontally to see all columns.</p>
+          <div class="lb-scroll" role="region" aria-label="Cluster leaderboard. Scroll horizontally to view all columns." tabindex="0">
+            <div id="lb" class="pad">${ic("progress_activity", "spin")} Loading…</div>
+          </div>
+          ${Store.mode === "local" ? `<p class="pad muted small">${ic("info")} Local mode: only you are shown. Connect Firebase (see README) to rank the whole cluster.</p>` : ""}
+        </section>
+      </div>
+      <aside class="discussion-panel" id="discussionPanel" aria-labelledby="discussionTitle" hidden>
+        <div class="discussion-panel-head">
+          <div>
+            <p class="eyebrow">Leaderboard</p>
+            <h2 id="discussionTitle" tabindex="-1">Discussions</h2>
+          </div>
+          <button class="icon-btn discussion-close" id="discussionClose" type="button" aria-label="Close discussions">${ic("close")}</button>
         </div>
-        ${Store.mode === "local" ? `<p class="pad muted small">${ic("info")} Local mode: only you are shown. Connect Firebase (see README) to rank the whole cluster.</p>` : ""}
-      </section>`;
+        <div class="discussion-feed" aria-live="polite">
+          <div class="discussion-empty">
+            <span class="discussion-empty-icon">${ic("forum")}</span>
+            <h3>No discussions yet</h3>
+            <p>Discussion threads and replies will appear here.</p>
+          </div>
+        </div>
+        <div class="discussion-composer">
+          <label class="field" for="discussionDraft">
+            <span>Write a comment</span>
+            <textarea id="discussionDraft" rows="3" maxlength="1000" placeholder="Start a discussion…"></textarea>
+          </label>
+          <p class="discussion-draft-note" id="discussionDraftNote">Phase 1 preview: drafts are not saved or shared. Mentions will be connected in a later phase.</p>
+          <div class="discussion-composer-actions">
+            <button class="btn primary" type="button" disabled aria-describedby="discussionDraftNote">${ic("send")}Send</button>
+          </div>
+        </div>
+      </aside>
+    </div>
+    <div class="discussion-backdrop" id="discussionBackdrop" aria-hidden="true" hidden></div>`;
+
+  $("#discussionToggle").onclick = () =>
+    setDiscussionPanelOpen(!discussionPanelOpen);
+  $("#discussionClose").onclick = () => setDiscussionPanelOpen(false, true);
+  $("#discussionBackdrop").onclick = () => setDiscussionPanelOpen(false);
+
   getSpotlights().then((spots) => {
     const el = $("#lbSpot");
     if (el && spots[0]) el.innerHTML = spotlightCard(spots[0]);
@@ -96,3 +198,13 @@ async function leaderboard() {
       }).join("")}
     </div>`;
 }
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && discussionPanelOpen) {
+    setDiscussionPanelOpen(false, true);
+  }
+});
+
+window.addEventListener("hashchange", () => {
+  if (discussionPanelOpen) setDiscussionPanelOpen(false);
+});

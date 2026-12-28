@@ -10,6 +10,8 @@ const NAV = [
   ["profile", "Profile", "person"],
 ];
 
+let notificationPanelOpen = false;
+
 function renderNav(active) {
   const nav = $("#nav");
   const registered = !!Store.state.profile;
@@ -61,6 +63,26 @@ function renderChrome() {
     }[st] || "";
   el.className = `save-state ${st}`;
   const pr = Store.state.profile;
+  const notificationControl = $("#notificationControl");
+  const showNotifications =
+    Store.mode === "firebase" && !!Store.user && !adminLogin && !localWelcome;
+  if (showNotifications) {
+    notificationControl.innerHTML = `
+      <button class="notification-trigger" id="notificationButton" type="button" aria-label="Notifications, 0 unread" aria-controls="notificationPanel" aria-expanded="${notificationPanelOpen}">
+        ${ic("notifications")}
+        <span class="notification-count" aria-hidden="true">0</span>
+      </button>
+      <section class="notification-panel" id="notificationPanel" role="region" aria-labelledby="notificationTitle" ${notificationPanelOpen ? "" : "hidden"}>
+        <div class="notification-panel-head">
+          <h2 id="notificationTitle">Notifications</h2>
+          <span class="muted small">0 unread</span>
+        </div>
+        <p class="notification-empty">Notifications will appear here when someone mentions you.</p>
+      </section>`;
+  } else {
+    notificationPanelOpen = false;
+    notificationControl.innerHTML = "";
+  }
   $("#userChip").innerHTML =
     pr && !adminLogin && !localWelcome
       ? `<div class="profile-menu" id="profileMenuRoot">
@@ -82,6 +104,11 @@ function renderChrome() {
     menuButton.onclick = () => {
       menuPanel.hidden = !menuPanel.hidden;
       menuButton.setAttribute("aria-expanded", String(!menuPanel.hidden));
+      if (!menuPanel.hidden && notificationPanelOpen) {
+        notificationPanelOpen = false;
+        $("#notificationPanel").hidden = true;
+        $("#notificationButton").setAttribute("aria-expanded", "false");
+      }
     };
     $("#profileMenuLogout").onclick = async (event) => {
       const button = event.currentTarget;
@@ -96,9 +123,41 @@ function renderChrome() {
       }
     };
   }
+
+  const notificationButton = $("#notificationButton");
+  const notificationPanel = $("#notificationPanel");
+  if (notificationButton && notificationPanel) {
+    notificationButton.onclick = () => {
+      notificationPanelOpen = !notificationPanelOpen;
+      notificationPanel.hidden = !notificationPanelOpen;
+      notificationButton.setAttribute(
+        "aria-expanded",
+        String(notificationPanelOpen),
+      );
+      if (notificationPanelOpen) {
+        const profilePanel = $("#profileMenuPanel");
+        const profileButton = $("#profileMenuButton");
+        if (profilePanel && profileButton) {
+          profilePanel.hidden = true;
+          profileButton.setAttribute("aria-expanded", "false");
+        }
+      }
+    };
+  }
 }
 
 document.addEventListener("click", (event) => {
+  const notificationControl = $("#notificationControl");
+  if (notificationControl && !notificationControl.contains(event.target)) {
+    const panel = $("#notificationPanel");
+    const button = $("#notificationButton");
+    if (panel && button) {
+      panel.hidden = true;
+      button.setAttribute("aria-expanded", "false");
+      notificationPanelOpen = false;
+    }
+  }
+
   const root = $("#profileMenuRoot");
   if (root && !root.contains(event.target)) {
     const panel = $("#profileMenuPanel");
@@ -111,6 +170,15 @@ document.addEventListener("click", (event) => {
 });
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
+  const notificationPanel = $("#notificationPanel");
+  const notificationButton = $("#notificationButton");
+  if (notificationPanel && !notificationPanel.hidden && notificationButton) {
+    notificationPanel.hidden = true;
+    notificationButton.setAttribute("aria-expanded", "false");
+    notificationPanelOpen = false;
+    notificationButton.focus();
+    return;
+  }
   const panel = $("#profileMenuPanel");
   const button = $("#profileMenuButton");
   if (panel && !panel.hidden && button) {

@@ -4,6 +4,7 @@
  * - Firebase mode: Google and email/password sign-in + Firestore
  *     members/{uid}      profile + progress (owner & admins can read)
  *     leaderboard/{uid}  public summary (any signed-in member can read)
+ *     chatUsers/{uid}    chat-only name (signed-in members can read)
  *     reviews/{uid}      admin feedback on submissions (admins write)
  *     admins/{uid}       existence = admin (create by hand in the console)
  *     spotlights/{week}  published Learners of the Week (members read, admins write)
@@ -98,6 +99,36 @@ window.InfraStore = (() => {
           ? "complete"
           : null;
     return { ...data, currentModule };
+  }
+
+  function chatIdentity(profile) {
+    const names = String(profile?.fullName || "")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean);
+    if (!names.length) return null;
+    const surname = names[names.length - 1];
+    return {
+      displayName: names[0],
+      lastInitial:
+        names.length > 1 ? Array.from(surname)[0].toUpperCase() : "",
+    };
+  }
+
+  async function writeOwnChatIdentity() {
+    if (s.mode !== "firebase" || !fb || !s.user || !s.state.profile) return;
+    const identity = chatIdentity(s.state.profile);
+    if (!identity) return;
+    await fb.F.setDoc(fb.F.doc(fb.db, "chatUsers", s.user.uid), {
+      ...identity,
+      updatedAt: fb.F.serverTimestamp(),
+    });
+  }
+
+  function queueChatIdentitySync() {
+    writeOwnChatIdentity().catch((error) => {
+      console.error("Couldn't sync chat identity.", error);
+    });
   }
 
   function readLocal() {
@@ -259,7 +290,10 @@ window.InfraStore = (() => {
           s.ready = true;
           emit();
           resolve();
-          if (user && s.state.profile) persist();
+          if (user && s.state.profile) {
+            persist();
+            queueChatIdentitySync();
+          }
         });
       });
     },
@@ -311,6 +345,7 @@ window.InfraStore = (() => {
         const batch = fb.F.writeBatch(fb.db);
         batch.delete(fb.F.doc(fb.db, "members", s.user.uid));
         batch.delete(fb.F.doc(fb.db, "leaderboard", s.user.uid));
+        batch.delete(fb.F.doc(fb.db, "chatUsers", s.user.uid));
         await batch.commit();
         s.state = blank();
         s.reviews = {};
@@ -338,7 +373,61 @@ window.InfraStore = (() => {
       if (!s.state.progress.career && profile.goal)
         s.state.progress.career = profile.goal;
       persist();
+      queueChatIdentitySync();
       emit();
+    },
+
+    async chatUsers() {
+      if (s.mode === "local") {
+        const identity = chatIdentity(s.state.profile);
+        return identity ? [{ uid: "local", ...identity }] : [];
+      }
+      if (!fb || !s.user)
+        throw new Error("Sign in to discover chat users.");
+      const snap = await fb.F.getDocs(fb.F.collection(fb.db, "chatUsers"));
+      return snap.docs.map((doc) => ({
+        uid: doc.id,
+        displayName: doc.data().displayName,
+        lastInitial: doc.data().lastInitial,
+      }));
+    },
+    async backfillChatUsers(members) {
+      if (s.mode !== "firebase" || !fb || !s.user)
+        throw new Error("Chat identity backfill requires Firebase mode.");
+      if (!s.isAdmin)
+        throw new Error("Only signed-in admins can backfill chat identities.");
+
+      const existing = await fb.F.getDocs(
+        fb.F.collection(fb.db, "chatUsers"),
+      );
+      const existingByUid = new Map(
+        existing.docs.map((doc) => [doc.id, doc.data()]),
+      );
+      const missing = members.flatMap((member) => {
+        if (!member.uid || !member.profile) return [];
+        const identity = chatIdentity(member.profile);
+        if (!identity) return [];
+        const current = existingByUid.get(member.uid);
+        if (
+          current?.displayName === identity.displayName &&
+          current?.lastInitial === identity.lastInitial
+        ) {
+          return [];
+        }
+        return [{ uid: member.uid, identity }];
+      });
+
+      for (let start = 0; start < missing.length; start += 450) {
+        const batch = fb.F.writeBatch(fb.db);
+        for (const { uid, identity } of missing.slice(start, start + 450)) {
+          batch.set(fb.F.doc(fb.db, "chatUsers", uid), {
+            ...identity,
+            updatedAt: fb.F.serverTimestamp(),
+          });
+        }
+        await batch.commit();
+      }
+      return missing.length;
     },
 
     async leaderboard() {

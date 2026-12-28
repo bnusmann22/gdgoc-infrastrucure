@@ -19,6 +19,20 @@ service cloud.firestore {
           ]
         );
     }
+    function validChatUser() {
+      return request.resource.data.keys().hasOnly([
+          "displayName", "lastInitial", "updatedAt"
+        ])
+        && request.resource.data.keys().hasAll([
+          "displayName", "lastInitial", "updatedAt"
+        ])
+        && request.resource.data.displayName is string
+        && request.resource.data.displayName.size() > 0
+        && request.resource.data.displayName.size() <= 80
+        && request.resource.data.lastInitial is string
+        && request.resource.data.lastInitial.size() <= 2
+        && request.resource.data.updatedAt is timestamp;
+    }
 
     // Full registration + progress. Private to the member and cluster admins.
     match /members/{uid} {
@@ -36,6 +50,14 @@ service cloud.firestore {
         && request.resource.data.streak is number
         && validCurrentModule();
       allow delete: if isSelf(uid);
+    }
+
+    // Minimal, chat-only identity. No profile or contact details are exposed.
+    match /chatUsers/{uid} {
+      allow read: if signedIn();
+      allow create, update: if (isSelf(uid) || isAdmin())
+        && validChatUser();
+      allow delete: if isSelf(uid) || isAdmin();
     }
 
     // Mentor reviews of milestone submissions.

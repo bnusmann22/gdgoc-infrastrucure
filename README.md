@@ -113,6 +113,12 @@ Firebase's free Spark plan is enough.
 5. Deploy. Members now click **Continue with Google**, register once, and their progress syncs across devices.
 6. **Provision admin accounts:** create approved users in **Authentication → Users**, then create a Firestore document in `admins` whose ID is that user's UID (any field, e.g. `name: "Usman"`). Existing members can copy their UID from **Profile → Member ID**. Admins sign in at **Admin login** using Google or email/password; the login page does not allow account creation.
 
+### Chat-only user discovery
+
+The discussion feature uses a separate `chatUsers/{uid}` record containing only a first name, last initial, and update timestamp. The chat name always follows the learner's profile name; there is no separate chat-name editor. Updating a profile or signing in syncs that learner's record. Full profile names and contact details remain in the private `members` collection.
+
+Before enabling chat features, publish the latest [`firestore.rules`](firestore.rules) to both the test and main Firebase projects. Then sign in to each project as an admin, open the Admin dashboard, and choose **Backfill chat names** to create or repair records for existing members. New and returning members are synced automatically after that.
+
 > **Updating from an earlier version?** Learners of the Week and certificates need two new rules (`spotlights` and `certificates`). Paste the latest [`firestore.rules`](firestore.rules) into **Firestore Database → Rules** and click **Publish**, or publishing and issuing will fail with "permission denied".
 
 > **Security update (December 2026):** the leaderboard and certificate rules are stricter. Publish the latest [`firestore.rules`](firestore.rules) in the Firebase Console; pushing to GitHub does not update them.
@@ -154,7 +160,7 @@ site/
   js/components/     reusable UI components
   js/features/       feature-based views and interactions
   assets/           favicon
-firestore.rules     Firestore security rules
+firestore.rules     Firestore access rules for member and chat data
 .github/workflows/  GitHub Pages deployment
 ```
 
