@@ -2532,6 +2532,9 @@ textarea.invalid {
 .leaderboard-layout.has-discussion {
   grid-template-columns: minmax(0, 1fr) minmax(300px, 360px);
 }
+.leaderboard-layout.has-discussion .lb-member .who b {
+  font-size: 0.85rem;
+}
 .discussion-panel {
   position: sticky;
   top: 5rem;

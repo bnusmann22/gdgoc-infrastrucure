@@ -122,7 +122,7 @@ When a learner is mentioned, they receive an in-app notification shown from a be
 
 - Review phone, tablet, and desktop layouts, including landscape orientation and the on-screen keyboard.
 - Check that the discussion panel does not cause horizontal scrolling and that the leaderboard remains usable on narrow screens.
-- Check touch target sizes, focus order, screen-reader labels, unread announcements, and keyboard operation of mention suggestions.
+- Check touch target sizes, focus order, screen-reader horizontallabels, unread announcements, and keyboard operation of mention suggestions.
 - Test loading, empty, offline/error, and long discussion states.
 - Document how chat display names, mentions, notifications, and Firebase rules work, including any Cloud Function deployment steps.
 

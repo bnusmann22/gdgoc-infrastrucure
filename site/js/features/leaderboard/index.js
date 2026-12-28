@@ -22,6 +22,13 @@ function updateDiscussionViewport() {
 
   const compact = window.innerWidth <= 1100;
   document.body.classList.toggle("discussion-open", compact);
+  if (compact) {
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-modal", "true");
+  } else {
+    panel.removeAttribute("role");
+    panel.removeAttribute("aria-modal");
+  }
   if (backdrop) backdrop.hidden = !compact;
   if (!compact) {
     panel.style.removeProperty("--discussion-viewport-height");
@@ -60,7 +67,10 @@ function setDiscussionPanelOpen(open, restoreFocus = false) {
   panel.hidden = !open;
   layout.classList.toggle("has-discussion", open);
   toggle.setAttribute("aria-expanded", String(open));
-  toggle.innerHTML = `${ic(open ? "close" : "forum")}${open ? "Close discussions" : "Open discussions"}`;
+  toggle.innerHTML = open
+    ? `${ic("close")}Close discussions`
+    : `${ic("forum")}Open discussions <kbd>C</kbd>`;
+  toggle.setAttribute("aria-keyshortcuts", open ? "" : "C");
 
   if (open) {
     if (!wasOpen) trackDiscussionViewport(true);
@@ -496,7 +506,7 @@ async function leaderboard(target = "") {
   $("#discussionToggle").onclick = () =>
     setDiscussionPanelOpen(!discussionPanelOpen);
   $("#discussionClose").onclick = () => setDiscussionPanelOpen(false, true);
-  $("#discussionBackdrop").onclick = () => setDiscussionPanelOpen(false);
+  $("#discussionBackdrop").onclick = () => setDiscussionPanelOpen(false, true);
   $("#discussionRefresh").onclick = refreshDiscussionFeed;
   bindDiscussionFeed($("#discussionFeed"));
   if (Store.mode === "firebase" && Store.user) {
@@ -594,8 +604,59 @@ async function leaderboard(target = "") {
 }
 
 document.addEventListener("keydown", (event) => {
+  if (
+    event.key.toLowerCase() === "c" &&
+    !event.repeat &&
+    !event.altKey &&
+    !event.ctrlKey &&
+    !event.metaKey &&
+    !event.shiftKey &&
+    !discussionPanelOpen
+  ) {
+    const target = event.target;
+    const isEditable =
+      target instanceof Element &&
+      target.closest(
+        'input, textarea, select, [contenteditable="true"], [role="textbox"]',
+      );
+    const isOtherControl =
+      target instanceof Element &&
+      target.closest("button, a, summary, [role='button']");
+    if (!isEditable && (!isOtherControl || target.closest("#discussionToggle"))) {
+      const route = location.hash.replace(/^#\/?/, "").split("/")[0];
+      if (route === "leaderboard") {
+        event.preventDefault();
+        setDiscussionPanelOpen(true);
+        return;
+      }
+    }
+  }
+
   if (event.key === "Escape" && discussionPanelOpen) {
     setDiscussionPanelOpen(false, true);
+    return;
+  }
+
+  if (event.key === "Tab" && discussionPanelOpen && window.innerWidth <= 1100) {
+    const panel = $("#discussionPanel");
+    const focusable = $$(
+      'button:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])',
+      panel,
+    ).filter((element) => !element.hidden);
+    if (!focusable.length) {
+      event.preventDefault();
+      panel.focus();
+      return;
+    }
+    const first = focusable[0];
+    const last = focusable[focusable.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
   }
 });
 
