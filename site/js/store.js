@@ -131,6 +131,112 @@ window.InfraStore = (() => {
     });
   }
 
+  function discussionPostInput(text, mentions) {
+    if (typeof text !== "string")
+      throw new Error("Discussion text must be plain text.");
+    const body = text.trim();
+    if (!body) throw new Error("Write a message before posting.");
+    if (body.length > 1000)
+      throw new Error("Messages must be 1,000 characters or fewer.");
+    if (!Array.isArray(mentions) || mentions.length > 8)
+      throw new Error("A message can include up to 8 mentions.");
+
+    const selected = new Map();
+    for (const mention of mentions) {
+      if (
+        typeof mention?.uid !== "string" ||
+        !mention.uid ||
+        typeof mention.label !== "string" ||
+        !mention.label ||
+        mention.label.length > 100 ||
+        !body.includes(`@${mention.label}`)
+      ) {
+        throw new Error("A selected mention is no longer in the message.");
+      }
+      if (!selected.has(mention.uid)) {
+        selected.set(mention.uid, {
+          uid: mention.uid,
+          label: mention.label,
+        });
+      }
+    }
+    if (selected.size > 8)
+      throw new Error("A message can include up to 8 mentions.");
+    return { text: body, mentions: [...selected.values()] };
+  }
+
+  function requireDiscussionUser() {
+    if (s.mode !== "firebase" || !fb || !s.user)
+      throw new Error("Leaderboard discussions require a signed-in Firebase account.");
+    const author = chatIdentity(s.state.profile);
+    if (!author) throw new Error("Complete your profile before posting.");
+    return author;
+  }
+
+  function notificationDocId(sourceType, discussionId, replyId, recipientUid) {
+    return sourceType === "discussion"
+      ? `d_${discussionId}_${recipientUid}`
+      : `r_${discussionId}_${replyId}_${recipientUid}`;
+  }
+
+  async function createDiscussionPost(postRef, text, mentions, source) {
+    const author = requireDiscussionUser();
+    const authorUid = s.user.uid;
+    const post = discussionPostInput(text, mentions);
+    await writeOwnChatIdentity();
+    if (s.user?.uid !== authorUid)
+      throw new Error("Your account changed. Sign in again before posting.");
+
+    const selectedUsers = await Promise.all(
+      post.mentions.map(({ uid }) =>
+        fb.F.getDoc(fb.F.doc(fb.db, "chatUsers", uid)),
+      ),
+    );
+    if (selectedUsers.some((user) => !user.exists()))
+      throw new Error("A selected learner is no longer available to mention.");
+    if (s.user?.uid !== authorUid)
+      throw new Error("Your account changed. Sign in again before posting.");
+
+    const batch = fb.F.writeBatch(fb.db);
+    batch.set(postRef, {
+      authorUid,
+      authorName: author.displayName,
+      authorLastInitial: author.lastInitial,
+      text: post.text,
+      mentions: post.mentions,
+      createdAt: fb.F.serverTimestamp(),
+    });
+    const recipients = new Set(
+      post.mentions
+        .map((mention) => mention.uid)
+        .filter((uid) => uid !== authorUid),
+    );
+    for (const uid of recipients) {
+      const id = notificationDocId(
+        source.type,
+        source.discussionId,
+        source.replyId,
+        uid,
+      );
+      batch.set(
+        fb.F.doc(fb.db, "notifications", uid, "items", id),
+        {
+          sourceType: source.type,
+          discussionId: source.discussionId,
+          ...(source.replyId ? { replyId: source.replyId } : {}),
+          actorUid: authorUid,
+          actorName: author.displayName,
+          text: post.text,
+          createdAt: fb.F.serverTimestamp(),
+          read: false,
+          readAt: null,
+        },
+      );
+    }
+    await batch.commit();
+    return postRef.id;
+  }
+
   function readLocal() {
     try {
       return normalize(JSON.parse(localStorage.getItem(LS_KEY) || "null"));
@@ -391,6 +497,159 @@ window.InfraStore = (() => {
         lastInitial: doc.data().lastInitial,
       }));
     },
+    async leaderboardDiscussions() {
+      requireDiscussionUser();
+      const { db, F } = fb;
+      const snap = await F.getDocs(
+        F.query(
+          F.collection(db, "leaderboardDiscussions"),
+          F.orderBy("createdAt", "desc"),
+          F.limit(100),
+        ),
+      );
+      return snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+    },
+    async discussionReplies(discussionId) {
+      requireDiscussionUser();
+      if (typeof discussionId !== "string" || !discussionId)
+        throw new Error("A discussion ID is required to load replies.");
+      const { db, F } = fb;
+      const snap = await F.getDocs(
+        F.query(
+          F.collection(
+            db,
+            "leaderboardDiscussions",
+            discussionId,
+            "replies",
+          ),
+          F.orderBy("createdAt", "asc"),
+          F.limit(100),
+        ),
+      );
+      return snap.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+    },
+    async createDiscussion(text, mentions = []) {
+      requireDiscussionUser();
+      const { db, F } = fb;
+      const postRef = F.doc(F.collection(db, "leaderboardDiscussions"));
+      return createDiscussionPost(
+        postRef,
+        text,
+        mentions,
+        { type: "discussion", discussionId: postRef.id },
+      );
+    },
+    async createDiscussionReply(discussionId, text, mentions = []) {
+      requireDiscussionUser();
+      if (typeof discussionId !== "string" || !discussionId)
+        throw new Error("A discussion ID is required to post a reply.");
+      const { db, F } = fb;
+      const parent = await F.getDoc(
+        F.doc(db, "leaderboardDiscussions", discussionId),
+      );
+      if (!parent.exists()) throw new Error("That discussion is no longer available.");
+      const replies = F.collection(
+        db,
+        "leaderboardDiscussions",
+        discussionId,
+        "replies",
+      );
+      const replyRef = F.doc(replies);
+      return createDiscussionPost(
+        replyRef,
+        text,
+        mentions,
+        { type: "reply", discussionId, replyId: replyRef.id },
+      );
+    },
+    subscribeNotifications(onChange, onError) {
+      if (s.mode !== "firebase" || !fb || !s.user)
+        throw new Error("Notifications require a signed-in Firebase account.");
+      const uid = s.user.uid;
+      const items = fb.F.collection(fb.db, "notifications", uid, "items");
+      const recentQuery = fb.F.query(
+        items,
+        fb.F.orderBy("createdAt", "desc"),
+        fb.F.limit(50),
+      );
+      const unreadQuery = fb.F.query(
+        items,
+        fb.F.where("read", "==", false),
+      );
+      let recentItems = [];
+      let unreadCount = 0;
+      let recentLoaded = false;
+      let unreadLoaded = false;
+      let stopped = false;
+      let stopRecent;
+      let stopUnread;
+      const publish = () => {
+        if (stopped) return;
+        onChange({
+          items: recentItems,
+          unreadCount,
+          loading: !recentLoaded || !unreadLoaded,
+        });
+      };
+      const stop = () => {
+        stopped = true;
+        stopRecent?.();
+        stopUnread?.();
+      };
+      const fail = (error) => {
+        if (stopped) return;
+        stop();
+        onError(error);
+      };
+      stopRecent = fb.F.onSnapshot(
+        recentQuery,
+        (snap) => {
+          if (s.user?.uid !== uid) return;
+          recentItems = snap.docs.map((doc) => ({
+            id: doc.id,
+            ...doc.data(),
+          }));
+          recentLoaded = true;
+          publish();
+        },
+        fail,
+      );
+      stopUnread = fb.F.onSnapshot(
+        unreadQuery,
+        (snap) => {
+          if (s.user?.uid !== uid) return;
+          unreadCount = snap.size;
+          unreadLoaded = true;
+          publish();
+        },
+        fail,
+      );
+      return stop;
+    },
+    async markNotificationRead(notificationId) {
+      if (s.mode !== "firebase" || !fb || !s.user)
+        throw new Error("Sign in to open notifications.");
+      if (
+        typeof notificationId !== "string" ||
+        !notificationId ||
+        notificationId.includes("/")
+      ) {
+        throw new Error("A valid notification ID is required.");
+      }
+      const uid = s.user.uid;
+      const ref = fb.F.doc(fb.db, "notifications", uid, "items", notificationId);
+      const snap = await fb.F.getDoc(ref);
+      if (s.user?.uid !== uid)
+        throw new Error("Your account changed. Sign in again.");
+      if (!snap.exists())
+        throw new Error("That notification is no longer available.");
+      if (snap.data().read) return false;
+      await fb.F.updateDoc(ref, {
+        read: true,
+        readAt: fb.F.serverTimestamp(),
+      });
+      return true;
+    },
     async backfillChatUsers(members) {
       if (s.mode !== "firebase" || !fb || !s.user)
         throw new Error("Chat identity backfill requires Firebase mode.");
@@ -410,7 +669,12 @@ window.InfraStore = (() => {
         const current = existingByUid.get(member.uid);
         if (
           current?.displayName === identity.displayName &&
-          current?.lastInitial === identity.lastInitial
+          current?.lastInitial === identity.lastInitial &&
+          typeof current?.updatedAt?.toDate === "function" &&
+          Object.keys(current).length === 3 &&
+          Object.keys(current).every((key) =>
+            ["displayName", "lastInitial", "updatedAt"].includes(key),
+          )
         ) {
           return [];
         }

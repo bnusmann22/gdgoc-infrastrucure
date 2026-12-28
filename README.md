@@ -119,6 +119,8 @@ The discussion feature uses a separate `chatUsers/{uid}` record containing only 
 
 Before enabling chat features, publish the latest [`firestore.rules`](firestore.rules) to both the test and main Firebase projects. Then sign in to each project as an admin, open the Admin dashboard, and choose **Backfill chat names** to create or repair records for existing members. New and returning members are synced automatically after that.
 
+Leaderboard discussions are Firebase-only. Threads live in `leaderboardDiscussions/{id}` and replies in its `replies` subcollection. A post stores its author's UID and chat-name snapshot, plain text, creation timestamp, and selected mentions as `{uid, label}` entries. Posts are limited to 1,000 characters and 8 mentions. Members can create posts but cannot edit or delete them; admins can remove posts or replies. When removing a thread in Firestore, remove its replies first because deleting a parent document does not cascade.
+
 > **Updating from an earlier version?** Learners of the Week and certificates need two new rules (`spotlights` and `certificates`). Paste the latest [`firestore.rules`](firestore.rules) into **Firestore Database → Rules** and click **Publish**, or publishing and issuing will fail with "permission denied".
 
 > **Security update (December 2026):** the leaderboard and certificate rules are stricter. Publish the latest [`firestore.rules`](firestore.rules) in the Firebase Console; pushing to GitHub does not update them.

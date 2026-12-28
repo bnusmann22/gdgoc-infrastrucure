@@ -39,3 +39,14 @@ test("local mode cannot backfill shared chat identities", async () => {
     /Chat identity backfill requires Firebase mode\./,
   );
 });
+
+test("local mode does not store or read shared leaderboard discussions", async () => {
+  await assert.rejects(
+    window.InfraStore.leaderboardDiscussions(),
+    /Leaderboard discussions require a signed-in Firebase account\./,
+  );
+  await assert.rejects(
+    window.InfraStore.createDiscussion("A local-only post"),
+    /Leaderboard discussions require a signed-in Firebase account\./,
+  );
+});

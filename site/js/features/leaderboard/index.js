@@ -1,7 +1,19 @@
 // ----- leaderboard -----
+import {
+  activeMentions,
+  findMentionQuery,
+  insertMention,
+  mentionUserLabel,
+  renderMentionText,
+  searchMentionUsers,
+} from "../../core/mentions.js";
+
 export { leaderboard };
 
 let discussionPanelOpen = false;
+let discussionUsers = [];
+let discussionLoadSequence = 0;
+let replyComposerSequence = 0;
 
 function updateDiscussionViewport() {
   const panel = $("#discussionPanel");
@@ -53,6 +65,7 @@ function setDiscussionPanelOpen(open, restoreFocus = false) {
     trackDiscussionViewport(true);
     updateDiscussionViewport();
     $("#discussionTitle").focus({ preventScroll: true });
+    refreshDiscussionFeed();
   } else {
     trackDiscussionViewport(false);
     panel.style.removeProperty("--discussion-viewport-height");
@@ -61,6 +74,323 @@ function setDiscussionPanelOpen(open, restoreFocus = false) {
     if (backdrop) backdrop.hidden = true;
     if (restoreFocus) toggle.focus();
   }
+}
+
+function discussionTimestamp(value) {
+  const date =
+    value && typeof value.toDate === "function" ? value.toDate() : new Date(value);
+  if (Number.isNaN(date.getTime())) return { date: "", label: "Time unavailable" };
+  return {
+    date: date.toISOString(),
+    label: new Intl.DateTimeFormat(undefined, {
+      dateStyle: "medium",
+      timeStyle: "short",
+    }).format(date),
+  };
+}
+
+function discussionPostHTML(post, reply = false) {
+  const author = `${post.authorName}${post.authorLastInitial ? ` ${post.authorLastInitial}.` : ""}`;
+  const time = discussionTimestamp(post.createdAt);
+  return `<article class="${reply ? "discussion-reply" : "discussion-post"}">
+      <div class="discussion-post-avatar avatar sm">${esc(initials(author))}</div>
+      <div class="discussion-post-body">
+        <div class="discussion-post-meta"><b>${esc(author)}</b><time datetime="${esc(time.date)}">${esc(time.label)}</time></div>
+        <p class="discussion-post-text">${renderMentionText(post.text, post.mentions)}</p>
+      </div>
+    </article>`;
+}
+
+function discussionThreadHTML(thread) {
+  const repliesId = `discussion-replies-${thread.id}`;
+  return `<section class="discussion-thread" data-thread-id="${esc(thread.id)}">
+      ${discussionPostHTML(thread)}
+      <div class="discussion-thread-actions">
+        <button class="discussion-action" type="button" data-action="toggle-replies" aria-controls="${esc(repliesId)}" aria-expanded="false">${ic("forum")}Show replies</button>
+        <button class="discussion-action" type="button" data-action="reply">${ic("reply")}Reply</button>
+      </div>
+      <div class="discussion-replies" id="${esc(repliesId)}" hidden></div>
+      <div class="discussion-reply-composer-host" hidden></div>
+    </section>`;
+}
+
+function renderDiscussionThreads(feed, threads) {
+  feed.innerHTML = threads.length
+    ? threads.map(discussionThreadHTML).join("")
+    : `<div class="discussion-empty">
+        <span class="discussion-empty-icon">${ic("forum")}</span>
+        <h3>No discussions yet</h3>
+        <p>Start a discussion with the cluster.</p>
+      </div>`;
+}
+
+async function refreshDiscussionFeed() {
+  const feed = $("#discussionFeed");
+  if (!feed) return;
+  if (Store.mode !== "firebase" || !Store.user) {
+    feed.innerHTML = `<div class="discussion-empty">
+      <span class="discussion-empty-icon">${ic("lock")}</span>
+      <h3>Sign in to join</h3>
+      <p>Discussions are shared with signed-in learners and aren't available in local mode.</p>
+    </div>`;
+    return;
+  }
+
+  const request = ++discussionLoadSequence;
+  feed.innerHTML = `<p class="discussion-loading muted">${ic("progress_activity", "spin")}Loading discussions…</p>`;
+  try {
+    const [threads, users] = await Promise.all([
+      Store.leaderboardDiscussions(),
+      Store.chatUsers(),
+    ]);
+    if (request !== discussionLoadSequence || !$("#discussionFeed")) return;
+    discussionUsers = users;
+    renderDiscussionThreads(feed, threads);
+    $$("textarea[data-compose-input]").forEach((textarea) => {
+      textarea.dispatchEvent(new Event("input"));
+    });
+  } catch (error) {
+    console.error(error);
+    if (request !== discussionLoadSequence || !$("#discussionFeed")) return;
+    feed.innerHTML = `<div class="discussion-error" role="alert">
+      <p>Couldn't load discussions. Check your connection and confirm the latest Firestore rules are published.</p>
+      <button class="btn sm" type="button" id="discussionRetry">${ic("refresh")}Retry</button>
+    </div>`;
+    $("#discussionRetry").onclick = refreshDiscussionFeed;
+  }
+}
+
+function bindDiscussionComposer(root, onSubmit) {
+  const textarea = $("textarea[data-compose-input]", root);
+  const suggestions = $(".mention-suggestions", root);
+  const send = $("[data-compose-send]", root);
+  if (!textarea || !suggestions || !send) return;
+
+  let selectedMentions = [];
+  let options = [];
+  let queryRange = null;
+  let activeOption = -1;
+  let submitting = false;
+  const updateSend = () => {
+    send.disabled = submitting || !textarea.value.trim();
+  };
+  const closeSuggestions = () => {
+    suggestions.hidden = true;
+    textarea.setAttribute("aria-expanded", "false");
+    textarea.removeAttribute("aria-activedescendant");
+    queryRange = null;
+    options = [];
+    activeOption = -1;
+  };
+  const choose = (user) => {
+    if (!queryRange) return;
+    if (
+      selectedMentions.length >= 8 &&
+      !selectedMentions.some((mention) => mention.uid === user.uid)
+    ) {
+      toast("A message can include up to 8 mentions.", "error");
+      return;
+    }
+    const result = insertMention(
+      textarea.value,
+      queryRange,
+      user,
+      discussionUsers,
+    );
+    textarea.value = result.text;
+    textarea.setSelectionRange(result.cursor, result.cursor);
+    selectedMentions = activeMentions(
+      [...selectedMentions, result.mention],
+      textarea.value,
+    );
+    closeSuggestions();
+    updateSend();
+    textarea.focus();
+  };
+  const setActiveOption = (index) => {
+    const optionElements = $$("[data-mention-option]", suggestions);
+    if (!optionElements.length) return;
+    activeOption = (index + optionElements.length) % optionElements.length;
+    optionElements.forEach((option, optionIndex) => {
+      const active = optionIndex === activeOption;
+      option.setAttribute("aria-selected", String(active));
+      if (active) {
+        textarea.setAttribute("aria-activedescendant", option.id);
+        option.scrollIntoView({ block: "nearest" });
+      }
+    });
+  };
+  const updateSuggestions = () => {
+    const query = findMentionQuery(textarea.value, textarea.selectionStart);
+    if (!query) {
+      closeSuggestions();
+      return;
+    }
+    queryRange = query;
+    options = searchMentionUsers(discussionUsers, query.query).slice(0, 8);
+    activeOption = -1;
+    textarea.removeAttribute("aria-activedescendant");
+    suggestions.innerHTML = options.length
+      ? options
+          .map(
+            (user, index) => `<button class="mention-option" id="${esc(suggestions.id)}-${index}" type="button" role="option" aria-selected="false" data-mention-option="${index}">${esc(mentionUserLabel(user, discussionUsers))}</button>`,
+          )
+          .join("")
+      : `<div class="mention-no-results" role="option" aria-disabled="true">No matching learners</div>`;
+    suggestions.hidden = false;
+    textarea.setAttribute("aria-expanded", "true");
+    $$("[data-mention-option]", suggestions).forEach((option) => {
+      option.onpointerdown = (event) => event.preventDefault();
+      option.onclick = () => choose(options[Number(option.dataset.mentionOption)]);
+    });
+  };
+  const submit = async () => {
+    const text = textarea.value.trim();
+    const mentions = activeMentions(selectedMentions, text);
+    if (!text || submitting) return;
+    submitting = true;
+    updateSend();
+    try {
+      await onSubmit(text, mentions);
+      textarea.value = "";
+      selectedMentions = [];
+      closeSuggestions();
+      textarea.focus();
+    } catch (error) {
+      console.error(error);
+      toast(
+        error.code === "permission-denied"
+          ? "Posting was denied. Confirm the latest Firestore rules are published."
+          : error.message || "Couldn't post your message.",
+        "error",
+      );
+    } finally {
+      submitting = false;
+      updateSend();
+    }
+  };
+
+  textarea.setAttribute("aria-autocomplete", "list");
+  textarea.setAttribute("aria-controls", suggestions.id);
+  textarea.setAttribute("aria-expanded", "false");
+  textarea.addEventListener("input", () => {
+    selectedMentions = activeMentions(selectedMentions, textarea.value);
+    updateSend();
+    updateSuggestions();
+  });
+  textarea.addEventListener("click", updateSuggestions);
+  textarea.addEventListener("blur", () => {
+    setTimeout(() => {
+      if (!suggestions.contains(document.activeElement)) closeSuggestions();
+    }, 0);
+  });
+  textarea.addEventListener("keyup", (event) => {
+    if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
+      updateSuggestions();
+    }
+  });
+  textarea.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !suggestions.hidden) {
+      event.preventDefault();
+      event.stopPropagation();
+      closeSuggestions();
+      return;
+    }
+    if (!suggestions.hidden && options.length) {
+      if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+        event.preventDefault();
+        setActiveOption(
+          activeOption + (event.key === "ArrowDown" ? 1 : -1),
+        );
+      } else if (event.key === "Enter" && activeOption >= 0) {
+        event.preventDefault();
+        choose(options[activeOption]);
+      }
+      return;
+    }
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault();
+      submit();
+    }
+  });
+  send.onclick = submit;
+  updateSend();
+}
+
+async function loadThreadReplies(thread, force = false) {
+  const replies = $(".discussion-replies", thread);
+  const toggle = $('[data-action="toggle-replies"]', thread);
+  if (!replies || !toggle) return;
+  if (!force && !replies.hidden) {
+    replies.hidden = true;
+    toggle.setAttribute("aria-expanded", "false");
+    return;
+  }
+  replies.hidden = false;
+  replies.innerHTML = `<p class="discussion-loading muted">${ic("progress_activity", "spin")}Loading replies…</p>`;
+  toggle.disabled = true;
+  try {
+    const entries = await Store.discussionReplies(thread.dataset.threadId);
+    if (!thread.isConnected) return;
+    replies.innerHTML = entries.length
+      ? entries.map((reply) => discussionPostHTML(reply, true)).join("")
+      : `<p class="discussion-no-replies muted">No replies yet.</p>`;
+    replies.dataset.loaded = "true";
+    toggle.innerHTML = `${ic("forum")}${entries.length ? `${entries.length} ${entries.length === 1 ? "reply" : "replies"}` : "No replies"}`;
+    toggle.setAttribute("aria-expanded", "true");
+  } catch (error) {
+    console.error(error);
+    if (!thread.isConnected) return;
+    replies.innerHTML = `<p class="discussion-error" role="alert">Couldn't load replies. Try again.</p>`;
+    toggle.innerHTML = `${ic("refresh")}Retry replies`;
+    toggle.setAttribute("aria-expanded", "true");
+  } finally {
+    toggle.disabled = false;
+  }
+}
+
+function bindDiscussionFeed(feed) {
+  feed.onclick = async (event) => {
+    const thread = event.target.closest(".discussion-thread");
+    const action = event.target.closest("[data-action]");
+    if (!thread || !action) return;
+    if (action.dataset.action === "toggle-replies") {
+      if (thread.querySelector(".discussion-replies")?.dataset.loaded === "true") {
+        const replies = $(".discussion-replies", thread);
+        replies.hidden = !replies.hidden;
+        action.setAttribute("aria-expanded", String(!replies.hidden));
+      } else {
+        await loadThreadReplies(thread, true);
+      }
+      return;
+    }
+    if (action.dataset.action === "reply") {
+      const host = $(".discussion-reply-composer-host", thread);
+      if (!host) return;
+      host.hidden = false;
+      if (host.hasChildNodes()) {
+        $("textarea[data-compose-input]", host)?.focus();
+        return;
+      }
+      const id = `discussionReplyComposer${++replyComposerSequence}`;
+      host.innerHTML = `<div class="discussion-composer discussion-reply-composer" id="${id}">
+        <label class="field" for="${id}-draft"><span>Write a reply</span>
+          <textarea id="${id}-draft" data-compose-input rows="2" maxlength="1000" placeholder="Reply to this discussion…"></textarea>
+        </label>
+        <div class="mention-suggestions" id="${id}-suggestions" role="listbox" aria-label="Mention suggestions" hidden></div>
+        <div class="discussion-composer-actions"><button class="btn primary" type="button" data-compose-send>${ic("send")}Reply</button></div>
+      </div>`;
+      bindDiscussionComposer($(`#${id}`), async (text, mentions) => {
+        await Store.createDiscussionReply(thread.dataset.threadId, text, mentions);
+        toast("Reply posted", "success");
+        const replies = $(".discussion-replies", thread);
+        if (replies) delete replies.dataset.loaded;
+        await loadThreadReplies(thread, true);
+      });
+      $("textarea[data-compose-input]", host).focus();
+      return;
+    }
+  };
 }
 
 async function leaderboard() {
@@ -86,23 +416,27 @@ async function leaderboard() {
             <p class="eyebrow">Leaderboard</p>
             <h2 id="discussionTitle" tabindex="-1">Discussions</h2>
           </div>
-          <button class="icon-btn discussion-close" id="discussionClose" type="button" aria-label="Close discussions">${ic("close")}</button>
+          <div class="discussion-panel-controls">
+            <button class="icon-btn discussion-close" id="discussionRefresh" type="button" aria-label="Refresh discussions">${ic("refresh")}</button>
+            <button class="icon-btn discussion-close" id="discussionClose" type="button" aria-label="Close discussions">${ic("close")}</button>
+          </div>
         </div>
-        <div class="discussion-feed" aria-live="polite">
+        <div class="discussion-feed" id="discussionFeed" aria-live="polite">
           <div class="discussion-empty">
             <span class="discussion-empty-icon">${ic("forum")}</span>
             <h3>No discussions yet</h3>
             <p>Discussion threads and replies will appear here.</p>
           </div>
         </div>
-        <div class="discussion-composer">
+        <div class="discussion-composer" id="discussionComposer">
           <label class="field" for="discussionDraft">
             <span>Write a comment</span>
-            <textarea id="discussionDraft" rows="3" maxlength="1000" placeholder="Start a discussion…"></textarea>
+            <textarea id="discussionDraft" data-compose-input rows="3" maxlength="1000" placeholder="Start a discussion…" ${Store.mode !== "firebase" || !Store.user ? "disabled" : ""}></textarea>
           </label>
-          <p class="discussion-draft-note" id="discussionDraftNote">Phase 1 preview: drafts are not saved or shared. Mentions will be connected in a later phase.</p>
+          <div class="mention-suggestions" id="discussionMentionSuggestions" role="listbox" aria-label="Mention suggestions" hidden></div>
+          <p class="discussion-draft-note" id="discussionDraftNote">${Store.mode === "firebase" && Store.user ? "Posts are shared with signed-in learners. Select a @ suggestion to attach an account-linked mention. Max 1,000 characters and 8 mentions." : "Discussions require a signed-in Firebase account; local drafts are not shared."}</p>
           <div class="discussion-composer-actions">
-            <button class="btn primary" type="button" disabled aria-describedby="discussionDraftNote">${ic("send")}Send</button>
+            <button class="btn primary" type="button" data-compose-send aria-describedby="discussionDraftNote" ${Store.mode !== "firebase" || !Store.user ? "disabled" : ""}>${ic("send")}Post</button>
           </div>
         </div>
       </aside>
@@ -113,6 +447,15 @@ async function leaderboard() {
     setDiscussionPanelOpen(!discussionPanelOpen);
   $("#discussionClose").onclick = () => setDiscussionPanelOpen(false, true);
   $("#discussionBackdrop").onclick = () => setDiscussionPanelOpen(false);
+  $("#discussionRefresh").onclick = refreshDiscussionFeed;
+  bindDiscussionFeed($("#discussionFeed"));
+  if (Store.mode === "firebase" && Store.user) {
+    bindDiscussionComposer($("#discussionComposer"), async (text, mentions) => {
+      await Store.createDiscussion(text, mentions);
+      toast("Discussion posted", "success");
+      await refreshDiscussionFeed();
+    });
+  }
 
   getSpotlights().then((spots) => {
     const el = $("#lbSpot");

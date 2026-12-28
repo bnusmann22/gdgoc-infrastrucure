@@ -33,6 +33,58 @@ service cloud.firestore {
         && request.resource.data.lastInitial.size() <= 2
         && request.resource.data.updatedAt is timestamp;
     }
+    function validMentionAt(data, index) {
+      return data.mentions.size() <= index
+        || (
+          data.mentions[index] is map
+          && data.mentions[index].keys().hasOnly(["uid", "label"])
+          && data.mentions[index].keys().hasAll(["uid", "label"])
+          && data.mentions[index].uid is string
+          && data.mentions[index].uid.size() > 0
+          && data.mentions[index].uid.size() <= 128
+          && data.mentions[index].label is string
+          && data.mentions[index].label.size() > 0
+          && data.mentions[index].label.size() <= 100
+          && exists(/databases/$(database)/documents/chatUsers/$(data.mentions[index].uid))
+        );
+    }
+    function validMentions(data) {
+      return data.mentions is list
+        && data.mentions.size() <= 8
+        && validMentionAt(data, 0)
+        && validMentionAt(data, 1)
+        && validMentionAt(data, 2)
+        && validMentionAt(data, 3)
+        && validMentionAt(data, 4)
+        && validMentionAt(data, 5)
+        && validMentionAt(data, 6)
+        && validMentionAt(data, 7);
+    }
+    function validDiscussionPost(data) {
+      return signedIn()
+        && data.keys().hasOnly([
+          "authorUid", "authorName", "authorLastInitial",
+          "text", "mentions", "createdAt"
+        ])
+        && data.keys().hasAll([
+          "authorUid", "authorName", "authorLastInitial",
+          "text", "mentions", "createdAt"
+        ])
+        && data.authorUid == request.auth.uid
+        && data.authorName is string
+        && data.authorName.size() > 0
+        && data.authorName.size() <= 80
+        && data.authorLastInitial is string
+        && data.authorLastInitial.size() <= 2
+        && data.text is string
+        && data.text.size() > 0
+        && data.text.size() <= 1000
+        && validMentions(data)
+        && data.createdAt is timestamp
+        && exists(/databases/$(database)/documents/chatUsers/$(request.auth.uid))
+        && data.authorName == get(/databases/$(database)/documents/chatUsers/$(request.auth.uid)).data.displayName
+        && data.authorLastInitial == get(/databases/$(database)/documents/chatUsers/$(request.auth.uid)).data.lastInitial;
+    }
 
     // Full registration + progress. Private to the member and cluster admins.
     match /members/{uid} {
@@ -58,6 +110,21 @@ service cloud.firestore {
       allow create, update: if (isSelf(uid) || isAdmin())
         && validChatUser();
       allow delete: if isSelf(uid) || isAdmin();
+    }
+
+    // Posts are immutable for members; admins can remove content for moderation.
+    match /leaderboardDiscussions/{discussionId} {
+      allow read: if signedIn();
+      allow create: if validDiscussionPost(request.resource.data);
+      allow update, delete: if isAdmin();
+
+      match /replies/{replyId} {
+        allow read: if signedIn()
+          && exists(/databases/$(database)/documents/leaderboardDiscussions/$(discussionId));
+        allow create: if exists(/databases/$(database)/documents/leaderboardDiscussions/$(discussionId))
+          && validDiscussionPost(request.resource.data);
+        allow update, delete: if isAdmin();
+      }
     }
 
     // Mentor reviews of milestone submissions.
