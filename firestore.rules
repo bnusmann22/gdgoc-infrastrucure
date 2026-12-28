@@ -85,6 +85,75 @@ service cloud.firestore {
         && data.authorName == get(/databases/$(database)/documents/chatUsers/$(request.auth.uid)).data.displayName
         && data.authorLastInitial == get(/databases/$(database)/documents/chatUsers/$(request.auth.uid)).data.lastInitial;
     }
+    function mentionsUser(data, uid) {
+      return data.mentions is list
+        && data.mentions.size() <= 8
+        && (
+          (data.mentions.size() > 0 && data.mentions[0].uid == uid)
+          || (data.mentions.size() > 1 && data.mentions[1].uid == uid)
+          || (data.mentions.size() > 2 && data.mentions[2].uid == uid)
+          || (data.mentions.size() > 3 && data.mentions[3].uid == uid)
+          || (data.mentions.size() > 4 && data.mentions[4].uid == uid)
+          || (data.mentions.size() > 5 && data.mentions[5].uid == uid)
+          || (data.mentions.size() > 6 && data.mentions[6].uid == uid)
+          || (data.mentions.size() > 7 && data.mentions[7].uid == uid)
+        );
+    }
+    function validDiscussionNotification(uid, notificationId, data) {
+      return data.sourceType == "discussion"
+        && !("replyId" in data)
+        && data.discussionId is string
+        && data.discussionId.size() > 0
+        && data.discussionId.size() <= 128
+        && notificationId == "d_" + data.discussionId + "_" + uid
+        && getAfter(/databases/$(database)/documents/leaderboardDiscussions/$(data.discussionId)).data.authorUid == request.auth.uid
+        && getAfter(/databases/$(database)/documents/leaderboardDiscussions/$(data.discussionId)).data.authorName == data.actorName
+        && getAfter(/databases/$(database)/documents/leaderboardDiscussions/$(data.discussionId)).data.text == data.text
+        && mentionsUser(getAfter(/databases/$(database)/documents/leaderboardDiscussions/$(data.discussionId)).data, uid);
+    }
+    function validReplyNotification(uid, notificationId, data) {
+      return data.sourceType == "reply"
+        && "replyId" in data
+        && data.discussionId is string
+        && data.discussionId.size() > 0
+        && data.discussionId.size() <= 128
+        && data.replyId is string
+        && data.replyId.size() > 0
+        && data.replyId.size() <= 128
+        && notificationId == "r_" + data.discussionId + "_" + data.replyId + "_" + uid
+        && getAfter(/databases/$(database)/documents/leaderboardDiscussions/$(data.discussionId)/replies/$(data.replyId)).data.authorUid == request.auth.uid
+        && getAfter(/databases/$(database)/documents/leaderboardDiscussions/$(data.discussionId)/replies/$(data.replyId)).data.authorName == data.actorName
+        && getAfter(/databases/$(database)/documents/leaderboardDiscussions/$(data.discussionId)/replies/$(data.replyId)).data.text == data.text
+        && mentionsUser(getAfter(/databases/$(database)/documents/leaderboardDiscussions/$(data.discussionId)/replies/$(data.replyId)).data, uid);
+    }
+    function validNotification(uid, notificationId) {
+      let data = request.resource.data;
+      return signedIn()
+        && request.auth.uid != uid
+        && data.keys().hasAll([
+          "sourceType", "discussionId", "actorUid", "actorName",
+          "text", "createdAt", "read", "readAt"
+        ])
+        && data.keys().hasOnly([
+          "sourceType", "discussionId", "replyId", "actorUid",
+          "actorName", "text", "createdAt", "read", "readAt"
+        ])
+        && data.actorUid == request.auth.uid
+        && data.actorName is string
+        && data.actorName.size() > 0
+        && data.actorName.size() <= 80
+        && data.text is string
+        && data.text.size() > 0
+        && data.text.size() <= 1000
+        && data.createdAt is timestamp
+        && data.createdAt == request.time
+        && data.read == false
+        && data.readAt == null
+        && (
+          validDiscussionNotification(uid, notificationId, data)
+          || validReplyNotification(uid, notificationId, data)
+        );
+    }
 
     // Full registration + progress. Private to the member and cluster admins.
     match /members/{uid} {
@@ -125,6 +194,21 @@ service cloud.firestore {
           && validDiscussionPost(request.resource.data);
         allow update, delete: if isAdmin();
       }
+    }
+
+    // The author can create only the deterministic notification for a UID
+    // mentioned in that exact post. Recipients alone can read or mark it read.
+    match /notifications/{uid}/items/{notificationId} {
+      allow read: if isSelf(uid);
+      allow create: if validNotification(uid, notificationId);
+      allow update: if isSelf(uid)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          "read", "readAt"
+        ])
+        && resource.data.read == false
+        && request.resource.data.read == true
+        && request.resource.data.readAt == request.time;
+      allow delete: if false;
     }
 
     // Mentor reviews of milestone submissions.

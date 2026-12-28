@@ -55,6 +55,7 @@ function setDiscussionPanelOpen(open, restoreFocus = false) {
   const toggle = $("#discussionToggle");
   if (!layout || !panel || !toggle) return;
 
+  const wasOpen = discussionPanelOpen;
   discussionPanelOpen = open;
   panel.hidden = !open;
   layout.classList.toggle("has-discussion", open);
@@ -62,10 +63,10 @@ function setDiscussionPanelOpen(open, restoreFocus = false) {
   toggle.innerHTML = `${ic(open ? "close" : "forum")}${open ? "Close discussions" : "Open discussions"}`;
 
   if (open) {
-    trackDiscussionViewport(true);
+    if (!wasOpen) trackDiscussionViewport(true);
     updateDiscussionViewport();
-    $("#discussionTitle").focus({ preventScroll: true });
-    refreshDiscussionFeed();
+    if (!wasOpen) $("#discussionTitle").focus({ preventScroll: true });
+    return refreshDiscussionFeed();
   } else {
     trackDiscussionViewport(false);
     panel.style.removeProperty("--discussion-viewport-height");
@@ -92,7 +93,8 @@ function discussionTimestamp(value) {
 function discussionPostHTML(post, reply = false) {
   const author = `${post.authorName}${post.authorLastInitial ? ` ${post.authorLastInitial}.` : ""}`;
   const time = discussionTimestamp(post.createdAt);
-  return `<article class="${reply ? "discussion-reply" : "discussion-post"}">
+  const replyId = reply && post.id ? ` data-reply-id="${esc(post.id)}"` : "";
+  return `<article class="${reply ? "discussion-reply" : "discussion-post"}"${replyId}>
       <div class="discussion-post-avatar avatar sm">${esc(initials(author))}</div>
       <div class="discussion-post-body">
         <div class="discussion-post-meta"><b>${esc(author)}</b><time datetime="${esc(time.date)}">${esc(time.label)}</time></div>
@@ -126,14 +128,14 @@ function renderDiscussionThreads(feed, threads) {
 
 async function refreshDiscussionFeed() {
   const feed = $("#discussionFeed");
-  if (!feed) return;
+  if (!feed) return null;
   if (Store.mode !== "firebase" || !Store.user) {
     feed.innerHTML = `<div class="discussion-empty">
       <span class="discussion-empty-icon">${ic("lock")}</span>
       <h3>Sign in to join</h3>
       <p>Discussions are shared with signed-in learners and aren't available in local mode.</p>
     </div>`;
-    return;
+    return [];
   }
 
   const request = ++discussionLoadSequence;
@@ -143,20 +145,22 @@ async function refreshDiscussionFeed() {
       Store.leaderboardDiscussions(),
       Store.chatUsers(),
     ]);
-    if (request !== discussionLoadSequence || !$("#discussionFeed")) return;
+    if (request !== discussionLoadSequence || !$("#discussionFeed")) return null;
     discussionUsers = users;
     renderDiscussionThreads(feed, threads);
     $$("textarea[data-compose-input]").forEach((textarea) => {
       textarea.dispatchEvent(new Event("input"));
     });
+    return threads;
   } catch (error) {
     console.error(error);
-    if (request !== discussionLoadSequence || !$("#discussionFeed")) return;
+    if (request !== discussionLoadSequence || !$("#discussionFeed")) return null;
     feed.innerHTML = `<div class="discussion-error" role="alert">
       <p>Couldn't load discussions. Check your connection and confirm the latest Firestore rules are published.</p>
       <button class="btn sm" type="button" id="discussionRetry">${ic("refresh")}Retry</button>
     </div>`;
     $("#discussionRetry").onclick = refreshDiscussionFeed;
+    return null;
   }
 }
 
@@ -320,33 +324,78 @@ function bindDiscussionComposer(root, onSubmit) {
 async function loadThreadReplies(thread, force = false) {
   const replies = $(".discussion-replies", thread);
   const toggle = $('[data-action="toggle-replies"]', thread);
-  if (!replies || !toggle) return;
+  if (!replies || !toggle) return null;
   if (!force && !replies.hidden) {
     replies.hidden = true;
     toggle.setAttribute("aria-expanded", "false");
-    return;
+    return null;
   }
   replies.hidden = false;
   replies.innerHTML = `<p class="discussion-loading muted">${ic("progress_activity", "spin")}Loading replies…</p>`;
   toggle.disabled = true;
   try {
     const entries = await Store.discussionReplies(thread.dataset.threadId);
-    if (!thread.isConnected) return;
+    if (!thread.isConnected) return null;
     replies.innerHTML = entries.length
       ? entries.map((reply) => discussionPostHTML(reply, true)).join("")
       : `<p class="discussion-no-replies muted">No replies yet.</p>`;
     replies.dataset.loaded = "true";
     toggle.innerHTML = `${ic("forum")}${entries.length ? `${entries.length} ${entries.length === 1 ? "reply" : "replies"}` : "No replies"}`;
     toggle.setAttribute("aria-expanded", "true");
+    return entries;
   } catch (error) {
     console.error(error);
-    if (!thread.isConnected) return;
+    if (!thread.isConnected) return null;
     replies.innerHTML = `<p class="discussion-error" role="alert">Couldn't load replies. Try again.</p>`;
     toggle.innerHTML = `${ic("refresh")}Retry replies`;
     toggle.setAttribute("aria-expanded", "true");
+    return null;
   } finally {
     toggle.disabled = false;
   }
+}
+
+function parseDiscussionTarget(target) {
+  if (typeof target !== "string" || !target) return null;
+  const [discussionPart, replyPart] = target.split("?reply=");
+  try {
+    return {
+      discussionId: decodeURIComponent(discussionPart),
+      replyId: replyPart ? decodeURIComponent(replyPart) : null,
+    };
+  } catch (error) {
+    console.error("Invalid discussion notification link.", error);
+    toast("This notification link is invalid.", "error");
+    return null;
+  }
+}
+
+async function openDiscussionTarget(target) {
+  if (!target?.discussionId) return;
+  const threads = await setDiscussionPanelOpen(true);
+  if (!threads) return;
+  const thread = $$(".discussion-thread", $("#discussionFeed")).find(
+    (entry) => entry.dataset.threadId === target.discussionId,
+  );
+  if (!thread) {
+    toast("That discussion is no longer available.", "error");
+    return;
+  }
+  if (target.replyId) {
+    const replies = await loadThreadReplies(thread, true);
+    if (!replies) return;
+    const reply = $$("[data-reply-id]", thread).find(
+      (entry) => entry.dataset.replyId === target.replyId,
+    );
+    if (!reply) {
+      thread.scrollIntoView({ block: "nearest" });
+      toast("That reply is no longer available.", "error");
+      return;
+    }
+    reply.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    return;
+  }
+  thread.scrollIntoView({ block: "nearest", behavior: "smooth" });
 }
 
 function bindDiscussionFeed(feed) {
@@ -393,7 +442,8 @@ function bindDiscussionFeed(feed) {
   };
 }
 
-async function leaderboard() {
+async function leaderboard(target = "") {
+  const notificationTarget = parseDiscussionTarget(target);
   if (discussionPanelOpen) setDiscussionPanelOpen(false);
   view.innerHTML = `<div class="page-head leaderboard-page-head"><div><p class="eyebrow">Leaderboard</p><h1>Cluster leaderboard</h1>
       <p class="muted">XP comes from labs, quizzes, milestones, drills and consistent journaling. It rewards steady work, not speed.</p>
@@ -540,6 +590,7 @@ async function leaderboard() {
         </article>`;
       }).join("")}
     </div>`;
+  if (notificationTarget) await openDiscussionTarget(notificationTarget);
 }
 
 document.addEventListener("keydown", (event) => {
@@ -550,4 +601,9 @@ document.addEventListener("keydown", (event) => {
 
 window.addEventListener("hashchange", () => {
   if (discussionPanelOpen) setDiscussionPanelOpen(false);
+});
+
+window.addEventListener("infra:open-discussion", (event) => {
+  const route = location.hash.replace(/^#\/?/, "").split("/")[0];
+  if (route === "leaderboard") void openDiscussionTarget(event.detail);
 });

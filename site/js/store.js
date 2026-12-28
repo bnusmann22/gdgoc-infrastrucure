@@ -5,6 +5,7 @@
  *     members/{uid}      profile + progress (owner & admins can read)
  *     leaderboard/{uid}  public summary (any signed-in member can read)
  *     chatUsers/{uid}    chat-only name (signed-in members can read)
+ *     notifications/{uid}/items/{id} recipient-only mention alerts
  *     reviews/{uid}      admin feedback on submissions (admins write)
  *     admins/{uid}       existence = admin (create by hand in the console)
  *     spotlights/{week}  published Learners of the Week (members read, admins write)

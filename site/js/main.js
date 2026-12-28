@@ -88,6 +88,7 @@ function initTheme() {
 
 let authKey = "";
 Store.subscribe(() => {
+  globalThis.syncNotificationFeed(() => globalThis.renderChrome());
   const key = `${Store.ready}|${Store.user?.uid || ""}|${!!Store.state.profile}`;
   if (key !== authKey) {
     authKey = key;

@@ -50,3 +50,14 @@ test("local mode does not store or read shared leaderboard discussions", async (
     /Leaderboard discussions require a signed-in Firebase account\./,
   );
 });
+
+test("local mode cannot read or mark shared mention notifications", async () => {
+  assert.throws(
+    () => window.InfraStore.subscribeNotifications(() => {}, () => {}),
+    /Notifications require a signed-in Firebase account\./,
+  );
+  await assert.rejects(
+    window.InfraStore.markNotificationRead("notification-id"),
+    /Sign in to open notifications\./,
+  );
+});

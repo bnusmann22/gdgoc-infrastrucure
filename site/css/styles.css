@@ -498,6 +498,61 @@ small,
   color: var(--muted);
   font-size: 0.9rem;
 }
+.notification-empty p {
+  margin: 0 0 0.75rem;
+}
+.notification-list {
+  display: grid;
+  gap: 0.45rem;
+  margin-top: 0.85rem;
+}
+.notification-item {
+  display: grid;
+  width: 100%;
+  gap: 0.3rem;
+  padding: 0.7rem;
+  border: 1px solid transparent;
+  border-radius: 0.7rem;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.notification-item:hover,
+.notification-item:focus-visible {
+  border-color: var(--border);
+  background: var(--surface-2);
+}
+.notification-item.unread {
+  background: var(--surface-2);
+}
+.notification-item-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+.notification-item-meta b {
+  font-size: 0.9rem;
+}
+.notification-item-meta time,
+.notification-item-detail {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.notification-item-meta time {
+  flex: none;
+}
+.notification-item-text {
+  display: -webkit-box;
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 0.85rem;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
 
 .shell {
   display: grid;
