@@ -162,9 +162,8 @@ function profile() {
         ${avatarHTML(pr.fullName, pr.photo, "lg")}</div>
       <section class="card pad"><h2>Badges</h2><div class="badge-list">${s.badges.map((b) => `<div class="badge-row ${b.earned ? "earned" : ""}"><span class="badge ${b.earned ? "earned" : ""}">${ic(b.icon)}</span><div><b>${esc(b.name)}</b><span class="muted small">${esc(b.desc)}</span></div></div>`).join("")}</div></section>
       <section class="card pad" id="guideContributionStatus"><h2>Study guide contributions</h2><p class="muted small">${ic("progress_activity", "spin")} Loading…</p></section>
-      <section class="card pad" id="profileEditRequests"><h2>Request a change to personal or academic details</h2><p class="muted small">${ic("progress_activity", "spin")} Loading…</p></section>
       <div class="cols">
-        <div class="col-main"><section class="card pad"><h2>Edit registration</h2>${profileForm(pr, true)}</section></div>
+        <div class="col-main"><section class="card pad"><h2>Profile settings</h2><p class="muted">Update your registration details or request an approved identity change.</p><button class="btn primary" id="openProfileUpdate" type="button">${ic("edit_square")}Update Profile</button></section></div>
         <aside class="col-side">
           <section class="card pad"><h3>Account</h3>
             <p class="small">${Store.mode === "firebase" ? `${ic("cloud_done", "c-green")} Synced to the cluster as <b>${esc(Store.user?.email)}</b>` : `${ic("computer", "c-yellow")} Saved in this browser only. Export a backup now and then.`}</p>
@@ -184,7 +183,20 @@ function profile() {
           <section class="card pad" id="certSection"><h3>Certificate</h3><p class="muted small">${ic("progress_activity", "spin")} Checking…</p></section>
           <section class="card pad"><h3>Registered</h3><p class="muted small">${pr.registeredAt ? new Date(pr.registeredAt).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" }) : "—"}</p></section>
         </aside>
-      </div>`;
+      </div>
+      <dialog class="study-dialog profile-update-dialog" id="profileUpdateDialog" aria-labelledby="profileUpdateTitle">
+        <div class="study-dialog-head"><div><p class="eyebrow">Profile</p><h2 id="profileUpdateTitle">Update Profile</h2></div><button class="icon-btn" id="closeProfileUpdate" type="button" aria-label="Close profile update form">${ic("close")}</button></div>
+        <div class="profile-update-dialog-content">
+          <section class="card pad" id="profileEditRequests"><h2>Request admin approval</h2><p class="muted small">${ic("progress_activity", "spin")} Loading…</p></section>
+          <section class="card pad"><h2>Other profile details</h2>${profileForm(pr, true)}</section>
+        </div>
+      </dialog>`;
+  const profileUpdateDialog = $("#profileUpdateDialog");
+  $("#openProfileUpdate").onclick = () => profileUpdateDialog.showModal();
+  $("#closeProfileUpdate").onclick = () => profileUpdateDialog.close();
+  profileUpdateDialog.addEventListener("click", (event) => {
+    if (event.target === profileUpdateDialog) profileUpdateDialog.close();
+  });
   bindProfileForm(true, () => {
     toast("Profile updated", "success");
     rerender();

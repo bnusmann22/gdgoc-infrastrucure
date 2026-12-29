@@ -1862,6 +1862,15 @@ section.card {
 }
 .profile-edit-changes li span { text-align: right; overflow-wrap: anywhere; }
 .profile-edit-note { margin-top: 1rem; }
+.profile-update-dialog {
+  width: min(940px, calc(100vw - 2rem));
+}
+.profile-update-dialog-content {
+  max-height: calc(100vh - 8rem);
+  padding: 1rem;
+  overflow: auto;
+}
+.profile-update-dialog-content > .card + .card { margin-top: 1rem; }
 .study-dialog-actions {
   justify-content: space-between;
   border-top: 1px solid var(--border);
