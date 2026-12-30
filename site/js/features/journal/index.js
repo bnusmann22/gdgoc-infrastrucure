@@ -3,7 +3,8 @@ export { journal };
 function journal() {
   const p = Store.state.progress,
     s = stats(),
-    pr = Store.state.profile;
+    pr = Store.state.profile,
+    current = currentModule();
   const goal = HOURS_GOAL[pr.hours] || 4;
   const logs = [...p.logs].sort((a, b) =>
     (b.date + (b.at || "")).localeCompare(a.date + (a.at || "")),
@@ -25,7 +26,7 @@ function journal() {
               <div class="grid3">
                 <label class="field"><span>Date</span><input type="date" name="date" value="${todayStr()}" max="${todayStr()}" required></label>
                 <label class="field"><span>Minutes</span><input type="number" name="minutes" min="5" max="720" step="5" value="60" required></label>
-                <label class="field"><span>Module</span><select name="module">${D.modules.map((m) => `<option value="${m.id}" ${m.id === currentModule().id ? "selected" : ""}>W${m.week} · ${esc(m.title)}</option>`).join("")}<option value="other">Self-study / other</option></select></label>
+                <label class="field"><span>Module</span><select name="module">${D.modules.map((m) => `<option value="${m.id}" ${m.id === current?.id ? "selected" : ""}>Module ${m.week} · ${esc(m.title)}</option>`).join("")}<option value="other" ${current ? "" : "selected"}>Self-study / other</option></select></label>
               </div>
               <label class="field"><span>What did you learn or build?</span><textarea name="what" rows="3" required placeholder="e.g. Wrote my first Dockerfile; learned why COPY order matters for caching"></textarea></label>
               <label class="field"><span>Blockers or questions (optional)</span><input name="blockers" placeholder="Bring these to Lab Night"></label>
@@ -33,7 +34,7 @@ function journal() {
             </form></section>
         </div>
         <aside class="col-side"><section class="card pad"><h3>Entries</h3>
-          ${logs.length ? `<ul class="logs">${logs.map((l) => `<li><div class="log-top"><b>${fmt(l.date, { weekday: "short", day: "numeric", month: "short" })}</b><span class="muted small">${l.minutes} min · ${l.module === "other" ? "Other" : "W" + (modById(l.module)?.week ?? "?")}</span><button class="icon-btn sm" data-del="${esc(l.id)}" aria-label="Delete entry">${ic("delete")}</button></div><p>${esc(l.what)}</p>${l.blockers ? `<p class="muted small">${ic("help")} ${esc(l.blockers)}</p>` : ""}</li>`).join("")}</ul>` : `<p class="muted">No entries yet. Your first one is a click away.</p>`}
+          ${logs.length ? `<ul class="logs">${logs.map((l) => `<li><div class="log-top"><b>${fmt(l.date, { weekday: "short", day: "numeric", month: "short" })}</b><span class="muted small">${l.minutes} min · ${l.module === "other" ? "Other" : "Module " + (modById(l.module)?.week ?? "?")}</span><button class="icon-btn sm" data-del="${esc(l.id)}" aria-label="Delete entry">${ic("delete")}</button></div><p>${esc(l.what)}</p>${l.blockers ? `<p class="muted small">${ic("help")} ${esc(l.blockers)}</p>` : ""}</li>`).join("")}</ul>` : `<p class="muted">No entries yet. Your first one is a click away.</p>`}
         </section></aside>
       </div>`;
   $("#logForm").onsubmit = (e) => {

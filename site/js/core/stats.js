@@ -1,5 +1,6 @@
 import { D, Store } from "./context.js";
-import { addDays, currentModule, todayStr } from "./dates.js";
+import { addDays, todayStr } from "./dates.js";
+import { moduleProgression } from "./module-progression.js";
 
 // ---------- stats ----------
 const HOURS_GOAL = { "2-4": 3, "4-6": 5, "6-10": 8, "10+": 10 };
@@ -25,8 +26,9 @@ function streaks(days) {
 }
 
 function stats(st = Store.state) {
-  const p = st.progress,
-    mods = {};
+  const p = st.progress;
+  const progression = moduleProgression(st);
+  const mods = progression.mods;
   let labsDone = 0,
     labsTotal = 0,
     xp = 0,
@@ -34,25 +36,13 @@ function stats(st = Store.state) {
     subs = 0,
     quizzes = 0;
   for (const m of D.modules) {
-    const done = m.labs.reduce(
-      (n, _, i) => n + (p.labs[`${m.id}-${i}`] ? 1 : 0),
-      0,
-    );
-    const q = p.quizzes[m.id],
-      sub = p.submissions[m.id];
-    const pct = Math.round(
-      ((done / m.labs.length) * 0.6 +
-        (q ? q.best / q.total : 0) * 0.2 +
-        (sub ? 0.2 : 0)) *
-        100,
-    );
-    mods[m.id] = { done, total: m.labs.length, quiz: q, sub, pct };
+    const { done, total, quiz, sub, pct } = mods[m.id];
     labsDone += done;
-    labsTotal += m.labs.length;
+    labsTotal += total;
     pctSum += pct;
     if (sub) subs++;
-    if (q) quizzes++;
-    xp += done * 10 + (q ? q.best * 10 : 0) + (sub ? 30 : 0);
+    if (quiz) quizzes++;
+    xp += done * 10 + (quiz ? quiz.best * 10 : 0) + (sub ? 30 : 0);
   }
   const drillList = Object.values(p.drills || {});
   const drillsSolved = drillList.filter((d) => d.solved).length;
@@ -81,7 +71,8 @@ function stats(st = Store.state) {
     ...Object.keys(p.activity || {}),
     ...logDays,
   ]);
-  const overall = Math.round(pctSum / D.modules.length);
+  // Average the unrounded values; toFixed clears floating-point noise at .5.
+  const overall = Math.round(Number((pctSum / D.modules.length).toFixed(6)));
   const perfectQuiz = Object.values(p.quizzes).some((q) => q.best === q.total);
   const full = (ids) => ids.every((id) => mods[id].done === mods[id].total);
   const badges = [
@@ -152,28 +143,28 @@ function stats(st = Store.state) {
       "foundations",
       "Foundations",
       "foundation",
-      "All labs in Weeks 1–3",
+      "All labs in Modules 1–3",
       full(["w1", "w2", "w3"]),
     ],
     [
       "containers",
       "Containerized",
       "deployed_code",
-      "All labs in Weeks 4–5",
+      "All labs in Modules 4–5",
       full(["w4", "w5"]),
     ],
     [
       "cloud",
       "Cloud Native",
       "cloud_done",
-      "All labs in Weeks 6–7",
+      "All labs in Modules 6–7",
       full(["w6", "w7"]),
     ],
     [
       "automation",
       "Automator",
       "autorenew",
-      "All labs in Week 8",
+      "All labs in Module 8",
       full(["w8"]),
     ],
     [
@@ -187,6 +178,7 @@ function stats(st = Store.state) {
   ].map(([id, name, icon, desc, earned]) => ({ id, name, icon, desc, earned }));
   return {
     mods,
+    progression,
     labsDone,
     labsTotal,
     xp,
@@ -206,11 +198,14 @@ function stats(st = Store.state) {
   };
 }
 
-function moduleStatus(m, ms) {
-  if (ms.pct >= 100) return ["Completed", "green"];
-  if (m.id === currentModule().id) return ["This week", "blue"];
-  if (m.date > todayStr()) return ["Upcoming", "muted"];
-  return ms.pct > 0 ? ["In progress", "yellow"] : ["Catch up", "red"];
+function moduleStatus(m, progression = moduleProgression()) {
+  if (typeof progression?.stateFor !== "function") {
+    progression = moduleProgression();
+  }
+  const state = progression.stateFor(m);
+  if (state === "completed") return ["Completed", "green"];
+  if (state === "available") return ["Available", "blue"];
+  return ["Locked", "muted"];
 }
 
 export { HOURS_GOAL, streaks, stats, moduleStatus };

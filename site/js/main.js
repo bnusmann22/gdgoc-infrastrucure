@@ -3,7 +3,7 @@ import * as html from "./core/html.js";
 import * as dates from "./core/dates.js";
 import * as formatting from "./core/formatting.js";
 import * as badges from "./components/badges.js";
-import { moduleStatus } from "./core/stats.js";
+import { moduleStatus, stats } from "./core/stats.js";
 import * as notifications from "./core/notifications.js";
 import * as routeGuards from "./core/route-guards.js";
 import * as navigation from "./core/navigation.js";
@@ -39,11 +39,14 @@ expose(await import("./features/journal/index.js"));
 expose(await import("./features/career/index.js"));
 expose(await import("./features/leaderboard/index.js"));
 expose(await import("./features/resources/index.js"));
+expose(await import("./features/contributors/index.js"));
 expose(await import("./features/admin/overview.js"));
 expose(await import("./features/admin/members.js"));
 expose(await import("./features/admin/csv.js"));
 expose(await import("./features/admin/recognition.js"));
 expose(await import("./features/admin/certificates.js"));
+expose(await import("./features/admin/contributions.js"));
+expose(await import("./features/admin/profile-edits.js"));
 expose(await import("./features/admin/index.js"));
 expose(await import("./features/profile/index.js"));
 expose(await import("./features/certificates/index.js"));
@@ -52,6 +55,21 @@ expose(await import("./core/router.js"));
 const $ = html.$;
 const ic = html.ic;
 const Store = context.Store;
+
+Store.setSummarizer((state) => {
+  const profile = state.profile || {};
+  const { xp, overall, streak, progression } = stats(state);
+  return {
+    name: profile.fullName || "",
+    level: profile.level || "",
+    department: profile.department || "",
+    career: state.progress.career || profile.goal || "",
+    xp,
+    pct: overall,
+    streak,
+    currentModule: progression.current?.id || "complete",
+  };
+});
 
 function initTheme() {
   const btn = $("#themeBtn");
@@ -73,6 +91,7 @@ function initTheme() {
 
 let authKey = "";
 Store.subscribe(() => {
+  globalThis.syncNotificationFeed(() => globalThis.renderChrome());
   const key = `${Store.ready}|${Store.user?.uid || ""}|${!!Store.state.profile}`;
   if (key !== authKey) {
     authKey = key;
